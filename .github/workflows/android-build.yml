@@ -1,0 +1,73 @@
+
+name: Build Game Data Manager from ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'GameDataManager-1.0.0-source.zip'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract source ZIP
+        run: |
+          unzip -q GameDataManager-1.0.0-source.zip
+          test -f GAME-DATA-MANAGER/settings.gradle.kts
+          chmod +x GAME-DATA-MANAGER/gradlew
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+
+      - name: Build APKs and run checks
+        working-directory: GAME-DATA-MANAGER
+        run: |
+          set -o pipefail
+          mkdir -p dist
+          ./gradlew --no-daemon --stacktrace \
+            :core:test :app:testDebugUnitTest \
+            :app:lintDebug :sample-game:lintDebug \
+            :app:assembleDebug :sample-game:assembleDebug \
+            :sample-game:assembleBridgeFixture \
+            |& tee dist/TestReport.txt
+
+      - name: Verify APKs and generate checksums
+        working-directory: GAME-DATA-MANAGER
+        run: bash tools/verify-apks.sh dist
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameDataManager-debug
+          path: GAME-DATA-MANAGER/dist/
+          if-no-files-found: error
+
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-build-diagnostics
+          path: |
+            GAME-DATA-MANAGER/dist/TestReport.txt
+            GAME-DATA-MANAGER/**/build/reports/
+          if-no-files-found: ignore
