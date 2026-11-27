@@ -1,4 +1,3 @@
-
 name: Build Game Data Manager from ZIP
 
 on:
@@ -15,11 +14,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-
     defaults:
       run:
         shell: bash
-
     steps:
       - uses: actions/checkout@v4
 
@@ -29,10 +26,24 @@ jobs:
           test -f GAME-DATA-MANAGER/settings.gradle.kts
           chmod +x GAME-DATA-MANAGER/gradlew
 
+      - name: Fix Android API compatibility
+        working-directory: GAME-DATA-MANAGER
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p = Path('app/build.gradle.kts')
+          text = p.read_text()
+          assert text.count('minSdk = 26') == 1, 'Unexpected minSdk configuration'
+          p.write_text(text.replace('minSdk = 26', 'minSdk = 28', 1))
+          print('Manager minSdk updated to 28; lint and signature checks remain enabled.')
+          PYTHON
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -46,20 +57,15 @@ jobs:
           test -d "$ANDROID_HOME/platforms/android-35"
           test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
 
-      - uses: gradle/actions/setup-gradle@v4
-
       - name: Build APKs and run checks
         working-directory: GAME-DATA-MANAGER
         run: |
           set -o pipefail
           mkdir -p dist
           ./gradlew --no-daemon --stacktrace \
-            :core:test \
-            :app:testDebugUnitTest \
-            :app:lintDebug \
-            :sample-game:lintDebug \
-            :app:assembleDebug \
-            :sample-game:assembleDebug \
+            :core:test :app:testDebugUnitTest \
+            :app:lintDebug :sample-game:lintDebug \
+            :app:assembleDebug :sample-game:assembleDebug \
             :sample-game:assembleBridgeFixture \
             |& tee dist/TestReport.txt
 
@@ -74,6 +80,12 @@ jobs:
           path: GAME-DATA-MANAGER/dist/
           if-no-files-found: error
 
+      - name: Print full lint diagnostics
+        if: failure()
+        working-directory: GAME-DATA-MANAGER
+        run: |
+          find app sample-game bridge -type f -name 'lint-results*.txt' -print -exec cat {} \; || true
+
       - name: Upload build diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -82,4 +94,5 @@ jobs:
           path: |
             GAME-DATA-MANAGER/dist/TestReport.txt
             GAME-DATA-MANAGER/**/build/reports/
+            GAME-DATA-MANAGER/**/build/intermediates/lint_intermediate_text_report/
           if-no-files-found: ignore
