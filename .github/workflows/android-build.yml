@@ -34,10 +34,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - name: Check Android SDK
+        run: |
+          command -v sdkmanager
+          sdkmanager --version
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Build APKs and run checks
         working-directory: GAME-DATA-MANAGER
@@ -45,9 +54,12 @@ jobs:
           set -o pipefail
           mkdir -p dist
           ./gradlew --no-daemon --stacktrace \
-            :core:test :app:testDebugUnitTest \
-            :app:lintDebug :sample-game:lintDebug \
-            :app:assembleDebug :sample-game:assembleDebug \
+            :core:test \
+            :app:testDebugUnitTest \
+            :app:lintDebug \
+            :sample-game:lintDebug \
+            :app:assembleDebug \
+            :sample-game:assembleDebug \
             :sample-game:assembleBridgeFixture \
             |& tee dist/TestReport.txt
 
